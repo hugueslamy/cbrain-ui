@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>CBRAIN - UI comparison</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; height:100vh; display:flex; flex-direction:column; font:14px system-ui,sans-serif; background:#e9edf2; color:#14212e }
+  header { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:8px 12px; background:#0b2e47; color:#fff }
+  select, button, .btn { font:inherit; padding:5px 10px; border:1px solid #9fb3c4; border-radius:6px; background:#fff; color:#14212e; cursor:pointer; text-decoration:none }
+  button[aria-pressed=true] { background:#09a3d5; border-color:#09a3d5; color:#fff }
+  .btn { margin-left:auto; background:#0571b4; border-color:#0571b4; color:#fff }
+  main { flex:1; min-height:0; display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:8px }
+  main.solo { grid-template-columns:1fr }
+  figure { margin:0; min-width:0; min-height:0; display:flex; flex-direction:column }
+  figcaption { font-weight:600; padding:2px 0 6px }
+  .pane { flex:1; min-height:0; overflow:auto; background:#fff; border:1px solid #c3ced8; cursor:grab }
+  .pane:active { cursor:grabbing }
+  .pane img { display:block; width:100%; user-select:none }
+  .solo figure:not(.on) { display:none }
+</style>
+</head>
+<body>
+<header>
+  <button id="prev" title="Écran précédent">&larr;</button>
+  <select id="screen" aria-label="Écran"></select>
+  <button id="next" title="Écran suivant">&rarr;</button>
+  <label><span id="zlabel">Zoom</span> <input id="zoom" type="range" min="100" max="400" step="10" value="100"> <output id="pct">100 %</output></label>
+  <button id="sync" aria-pressed="true">Défilement synchronisé</button>
+  <button id="solo" aria-pressed="false">Une vue à la fois</button>
+  <button id="flip" hidden>Avant / Après (espace)</button>
+  <button id="lang"></button>
+  <a id="comment" class="btn" target="_blank" rel="noopener">Commenter cet écran</a>
+</header>
+<main>
+  <figure class="on"><figcaption>Avant</figcaption><div class="pane" tabindex="0"><img alt="Avant" draggable="false"></div></figure>
+  <figure><figcaption>Après</figcaption><div class="pane" tabindex="0"><img alt="Après" draggable="false"></div></figure>
+</main>
+<script>
+// À REMPLIR : Google Form > menu > « Obtenir le lien prérempli », question « Écran ».
+const FORM_URL   = '';            // ex. https://docs.google.com/forms/d/e/XXXX/viewform
+const FORM_ENTRY = 'entry.000000'; // identifiant de la question « Écran »
+
+const I18N = {
+  en: { title:'CBRAIN - UI comparison', prev:'Previous screen', next:'Next screen', screen:'Screen', zoom:'Zoom',
+        sync:'Synced scrolling', solo:'One view at a time', flip:'Before / After (space)', comment:'Comment on this screen',
+        before:'Before', after:'After', other:'Français', missing:'Set the form link in index.html (FORM_URL).' },
+  fr: { title:'CBRAIN - Comparaison UI', prev:'Écran précédent', next:'Écran suivant', screen:'Écran', zoom:'Zoom',
+        sync:'Défilement synchronisé', solo:'Une vue à la fois', flip:'Avant / Après (espace)', comment:'Commenter cet écran',
+        before:'Avant', after:'Après', other:'English', missing:'Lien du formulaire à configurer dans index.html (FORM_URL).' }
+};
+let lang;
+const SCREENS = {
+  'login':'Login', 'account-info':'Account info', 'files':'Files', 'file-view':'File view',
+  'tasks':'Tasks', 'tasks-batches':'Tasks (batches)', 'data-providers':'Data providers',
+  'add-data-provider':'Add data provider', 'users':'Users', 'messaging':'Messaging center'
+};
+const $ = s => document.querySelector(s);
+const panes = [...document.querySelectorAll('.pane')], figs = [...document.querySelectorAll('figure')];
+const sel = $('#screen'), zoom = $('#zoom'), main = $('main'), keys = Object.keys(SCREENS);
+keys.forEach(k => sel.add(new Option(SCREENS[k], k)));
+
+function show(key) {
+  sel.value = key;
+  history.replaceState(null, '', '#' + key);
+  panes.forEach((p, i) => { p.firstElementChild.src = `${i ? 'apres' : 'avant'}/${key}.png`; p.scrollTo(0, 0); });
+  setZoom(100);
+  const a = $('#comment');
+  if (FORM_URL) a.href = `${FORM_URL}?usp=pp_url&${FORM_ENTRY}=${encodeURIComponent(SCREENS[key])}`;
+  else a.onclick = () => alert(I18N[lang].missing);
+}
+function setZoom(v) {
+  v = Math.min(400, Math.max(100, v));
+  zoom.value = v; $('#pct').textContent = v + ' %';
+  panes.forEach(p => p.firstElementChild.style.width = v + '%');
+}
+const step = d => show(keys[(keys.indexOf(sel.value) + d + keys.length) % keys.length]);
+
+// Synchronisation proportionnelle : les deux versions n'ont pas les mêmes dimensions.
+const ratio = (pos, size, view) => size > view ? pos / (size - view) : 0;
+let driver = null;
+panes.forEach((p, i) => {
+  ['pointerenter','pointerdown','focus','wheel','touchstart'].forEach(e => p.addEventListener(e, () => driver = p, {passive:true}));
+  p.addEventListener('scroll', () => {
+    if (driver !== p || $('#sync').ariaPressed !== 'true') return;
+    const o = panes[1 - i];
+    o.scrollTop  = ratio(p.scrollTop,  p.scrollHeight, p.clientHeight) * (o.scrollHeight - o.clientHeight);
+    o.scrollLeft = ratio(p.scrollLeft, p.scrollWidth,  p.clientWidth)  * (o.scrollWidth  - o.clientWidth);
+  });
+  p.addEventListener('wheel', e => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    setZoom(+zoom.value + (e.deltaY < 0 ? 20 : -20));
+  }, {passive:false});
+  p.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    let {clientX:x, clientY:y} = e;
+    p.setPointerCapture(e.pointerId);
+    p.onpointermove = m => { p.scrollBy(x - m.clientX, y - m.clientY); x = m.clientX; y = m.clientY; };
+    p.onpointerup = p.onpointercancel = () => p.onpointermove = null;
+  });
+});
+
+function flip() {
+  const [t, l] = [panes.find((_, i) => figs[i].classList.contains('on')), null];
+  const top = ratio(t.scrollTop, t.scrollHeight, t.clientHeight), left = ratio(t.scrollLeft, t.scrollWidth, t.clientWidth);
+  figs.forEach(f => f.classList.toggle('on'));
+  const o = panes.find(p => p !== t);
+  o.scrollTop = top * (o.scrollHeight - o.clientHeight);
+  o.scrollLeft = left * (o.scrollWidth - o.clientWidth);
+}
+$('#solo').onclick = e => {
+  const on = e.target.ariaPressed !== 'true';
+  e.target.ariaPressed = on; main.classList.toggle('solo', on); $('#flip').hidden = !on;
+};
+$('#sync').onclick = e => e.target.ariaPressed = e.target.ariaPressed !== 'true';
+$('#flip').onclick = flip;
+$('#prev').onclick = () => step(-1);
+$('#next').onclick = () => step(1);
+sel.onchange = () => show(sel.value);
+zoom.oninput = () => setZoom(+zoom.value);
+addEventListener('keydown', e => {
+  if (e.code === 'Space' && main.classList.contains('solo')) { e.preventDefault(); flip(); }
+});
+function setLang(l) {
+  lang = l;
+  const t = I18N[l];
+  document.documentElement.lang = l;
+  document.title = t.title;
+  $('#prev').title = t.prev; $('#next').title = t.next; sel.ariaLabel = t.screen;
+  $('#zlabel').textContent = t.zoom;
+  ['sync','solo','flip','comment'].forEach(id => $('#' + id).textContent = t[id]);
+  $('#lang').textContent = t.other;
+  figs.forEach((f, i) => {
+    f.querySelector('figcaption').textContent = f.querySelector('img').alt = i ? t.after : t.before;
+  });
+  try { localStorage.setItem('lang', l); } catch {}
+}
+$('#lang').onclick = () => setLang(lang === 'en' ? 'fr' : 'en');
+let saved = new URLSearchParams(location.search).get('lang');
+try { saved ||= localStorage.getItem('lang'); } catch {}
+setLang(I18N[saved] ? saved : navigator.language.startsWith('fr') ? 'fr' : 'en');
+show(SCREENS[location.hash.slice(1)] ? location.hash.slice(1) : keys[0]);
+</script>
+</body>
+</html>
